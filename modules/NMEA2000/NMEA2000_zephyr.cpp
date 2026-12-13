@@ -159,7 +159,8 @@ void tNMEA2000_zephyr::Start()
   }
 
   threadStop = false;
-  th = cpputil::thread(std::bind(&tNMEA2000_zephyr::runner, this));
+  th = cpputil::thread(std::bind(&tNMEA2000_zephyr::runner, this),
+                       CONFIG_NMEA2000_THREAD_STACK_SIZE);
   th.setName("NMEA2000 wrapper");
 }
 

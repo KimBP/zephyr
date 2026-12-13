@@ -12,3 +12,13 @@ config NMEA2000
           This option enables the NMEA2000 library
 
 
+
+config NMEA2000_THREAD_STACK_SIZE
+	int "Stack size of the NMEA2000 wrapper thread"
+	depends on NMEA2000
+	default 4096
+	help
+	  Stack size of the thread that runs the NMEA2000 library. Message
+	  handlers and periodic hooks run in this thread, including any
+	  settings/flash writes they do, so it needs more than the default
+	  cpputil thread stack.
