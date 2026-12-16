@@ -64,6 +64,7 @@ struct sdl_display_data {
 	void *background_texture;
 	void *round_disp_mask;
 	bool display_on;
+	uint32_t color_tint;
 	enum display_pixel_format current_pixel_format;
 	uint8_t *buf;
 	uint8_t *read_buf;
@@ -103,7 +104,7 @@ static void exec_sdl_task(const struct device *dev, const struct sdl_display_tas
 			.buf = disp_data->buf,
 			.display_on = disp_data->display_on,
 			.frame_incomplete = task->write.desc->frame_incomplete,
-			.color_tint = CONFIG_SDL_DISPLAY_COLOR_TINT,
+			.color_tint = disp_data->color_tint,
 			.round_disp_mask = disp_data->round_disp_mask,
 			.angle = disp_data->angle,
 		};
@@ -115,7 +116,7 @@ static void exec_sdl_task(const struct device *dev, const struct sdl_display_tas
 			.renderer = disp_data->renderer,
 			.texture = disp_data->texture,
 			.background_texture = disp_data->background_texture,
-			.color_tint = CONFIG_SDL_DISPLAY_COLOR_TINT,
+			.color_tint = disp_data->color_tint,
 			.round_disp_mask = disp_data->round_disp_mask,
 			.angle = disp_data->angle,
 		};
@@ -1229,6 +1230,38 @@ static int sdl_display_blanking_off(const struct device *dev)
 	return 0;
 }
 
+static int sdl_display_set_brightness(const struct device *dev, const uint8_t brightness)
+{
+	struct sdl_display_data *disp_data = dev->data;
+	/* Redraws the last frame with the new brightness */
+	struct sdl_display_task task = {
+		.op = SDL_BLANKING_OFF,
+	};
+
+	LOG_DBG("Setting brightness to %u", brightness);
+	k_mutex_lock(&disp_data->task_mutex, K_FOREVER);
+
+	disp_data->color_tint = 0U;
+	for (int shift = 0; shift <= 16; shift += 8) {
+		const uint32_t channel = (CONFIG_SDL_DISPLAY_COLOR_TINT >> shift) & 0xffU;
+
+		disp_data->color_tint |= ((channel * brightness) / 255U) << shift;
+	}
+
+	if (disp_data->display_on) {
+		if (k_current_get() == &disp_data->sdl_thread) {
+			exec_sdl_task(dev, &task);
+		} else {
+			k_msgq_put(disp_data->task_msgq, &task, K_FOREVER);
+			k_sem_take(&disp_data->task_sem, K_FOREVER);
+		}
+	}
+
+	k_mutex_unlock(&disp_data->task_mutex);
+
+	return 0;
+}
+
 static int sdl_display_blanking_on(const struct device *dev)
 {
 	struct sdl_display_data *disp_data = dev->data;
@@ -1368,6 +1401,7 @@ static void sdl_display_cleanup(struct sdl_display_data *disp_data)
 static DEVICE_API(display, sdl_display_api) = {
 	.blanking_on = sdl_display_blanking_on,
 	.blanking_off = sdl_display_blanking_off,
+	.set_brightness = sdl_display_set_brightness,
 	.write = sdl_display_write,
 	.read = sdl_display_read,
 	.clear = sdl_display_clear,
@@ -1398,6 +1432,7 @@ static DEVICE_API(display, sdl_display_api) = {
 		COND_CODE_1(HAS_COLOR_PALETTE(n),                                                  \
 			    (.color_dither = DISPLAY_COLOR_DITHER_INIT(n),), ())                   \
 		.current_pixel_format = DT_INST_PROP(n, pixel_format),                             \
+		.color_tint = CONFIG_SDL_DISPLAY_COLOR_TINT,                                       \
 		.buf = sdl_buf_##n,                                                                \
 		.read_buf = sdl_read_buf_##n,                                                      \
 		.task_msgq = &sdl_task_msgq_##n,                                                   \
